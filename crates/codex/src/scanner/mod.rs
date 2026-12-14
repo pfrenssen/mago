@@ -12,6 +12,7 @@ use mago_span::HasSpan;
 use mago_syntax::comments::docblock::get_docblock_before_position;
 use mago_syntax::cst::Access;
 use mago_syntax::cst::AnonymousClass;
+use mago_syntax::cst::Argument;
 use mago_syntax::cst::ArrowFunction;
 use mago_syntax::cst::Assignment;
 use mago_syntax::cst::AssignmentOperator;
@@ -27,6 +28,7 @@ use mago_syntax::cst::FunctionCall;
 use mago_syntax::cst::If;
 use mago_syntax::cst::IfBody;
 use mago_syntax::cst::Interface;
+use mago_syntax::cst::Literal;
 use mago_syntax::cst::Method;
 use mago_syntax::cst::Namespace;
 use mago_syntax::cst::Program;
@@ -541,6 +543,17 @@ where
             return;
         }
 
+        if bare_name.eq_ignore_ascii_case(b"method_exists") {
+            if let Some(class) = self.stack.last()
+                && let Some(method_name) = get_method_asserted_on_this(function_call)
+                && let Some(metadata) = self.codebase.class_likes.get_mut(class)
+            {
+                metadata.methods_asserted_on_this.insert(method_name);
+            }
+
+            return;
+        }
+
         let is_class_alias = matches!(function_name.len(), 11 | 12)
             && (function_name.eq_ignore_ascii_case(b"class_alias")
                 || function_name.eq_ignore_ascii_case(b"\\class_alias"));
@@ -942,6 +955,34 @@ pub(crate) fn bound_names_itself(template: &mago_phpdoc_syntax::cst::TemplateTag
 
         bound.trim_start_matches('\\').eq_ignore_ascii_case(&name)
     })
+}
+
+/// Returns the lowercase method name of a `method_exists($this, '<name>')` call.
+#[inline]
+fn get_method_asserted_on_this(function_call: &FunctionCall<'_>) -> Option<Word> {
+    let mut arguments = function_call.argument_list.arguments.iter();
+    let (Some(Argument::Positional(object)), Some(Argument::Positional(method))) = (arguments.next(), arguments.next())
+    else {
+        return None;
+    };
+
+    if object.ellipsis.is_some() || method.ellipsis.is_some() {
+        return None;
+    }
+
+    let Expression::Variable(Variable::Direct(variable)) = object.value.unparenthesized() else {
+        return None;
+    };
+
+    if variable.name != b"$this" {
+        return None;
+    }
+
+    let Expression::Literal(Literal::String(literal)) = method.value.unparenthesized() else {
+        return None;
+    };
+
+    Some(ascii_lowercase_word(literal.value?))
 }
 
 #[cfg(test)]

@@ -117,6 +117,10 @@ pub struct ClassLikeMetadata {
     pub overridden_property_ids: WordMap<WordSet>,
     pub initialized_properties: WordSet,
     pub constructor_assigned_inherited_properties: WordSet,
+    /// The lowercase names of the methods that a method body of this class-like guards with
+    /// `method_exists($this, '<name>')`.  A class-like that does this typically calls a method
+    /// that only its descendants declare.
+    pub methods_asserted_on_this: WordSet,
     pub constants: WordMap<ClassLikeConstantMetadata>,
     #[cfg_attr(feature = "serde", serde(default))]
     declared_constants: Option<Box<[Word]>>,
@@ -209,6 +213,7 @@ impl ClassLikeMetadata {
             inheritable_property_ids: WordMap::default(),
             initialized_properties: WordSet::default(),
             constructor_assigned_inherited_properties: WordSet::default(),
+            methods_asserted_on_this: WordSet::default(),
             invalid_dependencies: WordSet::default(),
             span,
             name_span,
@@ -1123,6 +1128,7 @@ impl ClassLikeMetadata {
         self.magic_property_ids.shrink_to_fit();
         self.initialized_properties.shrink_to_fit();
         self.constructor_assigned_inherited_properties.shrink_to_fit();
+        self.methods_asserted_on_this.shrink_to_fit();
         self.appearing_property_ids.shrink_to_fit();
         self.declaring_property_ids.shrink_to_fit();
         self.inheritable_property_ids.shrink_to_fit();

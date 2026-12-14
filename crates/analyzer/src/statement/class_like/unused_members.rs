@@ -185,6 +185,12 @@ fn collect_checkable_members(
             continue;
         }
 
+        if is_method_asserted_on_this(codebase, class_like_metadata, *method_name, method_meta.visibility.is_private())
+        {
+            // An ancestor or a used trait in another file calls it after `method_exists($this, '...')`.
+            continue;
+        }
+
         if class_like_metadata
             .used_traits
             .iter()
@@ -204,6 +210,40 @@ fn collect_checkable_members(
     }
 
     checkable_members
+}
+
+/// Checks if an ancestor of the class, or a trait in use, that is declared in another file
+/// guards the method with `method_exists($this, '<name>')`.
+///
+/// The uses recorded in another file are not available when the members of this class are
+/// checked, and none are recorded for a file whose method bodies are not analysed.  The guard
+/// is read when the file is scanned, so it is known in both cases.  For a class-like in the same
+/// file the recorded uses decide.  An ancestor cannot call a private method of a descendant, so
+/// for a private method only the traits the class uses count.
+fn is_method_asserted_on_this(
+    codebase: &CodebaseMetadata,
+    class_like_metadata: &ClassLikeMetadata,
+    method_name: Word,
+    is_private: bool,
+) -> bool {
+    let asserts = |class_like_name: &Word| {
+        codebase.get_class_like(class_like_name.as_bytes()).is_some_and(|metadata| {
+            metadata.span.file_id != class_like_metadata.span.file_id
+                && metadata.methods_asserted_on_this.contains(&method_name)
+        })
+    };
+
+    if class_like_metadata.used_traits.iter().any(asserts) {
+        return true;
+    }
+
+    !is_private
+        && class_like_metadata.all_parent_classes.iter().any(|parent_name| {
+            asserts(parent_name)
+                || codebase
+                    .get_class_like(parent_name.as_bytes())
+                    .is_some_and(|parent_metadata| parent_metadata.used_traits.iter().any(asserts))
+        })
 }
 
 fn find_unused_members(
